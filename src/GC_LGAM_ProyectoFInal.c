@@ -14,6 +14,11 @@
 #define PI 3.14159265358979323846f
 #define TOTAL_PLANETAS 8
 #define TOTAL_ESTRELLAS 250
+#define TOTAL_PUNTOS 80
+
+//Dimensiones para texturas procedurales (Villano y Xancho)
+#define TEX_WIDTH 64
+#define TEX_HEIGHT 64
 
 //Struct para los planetas
 typedef struct
@@ -40,15 +45,40 @@ enum IndicePlaneta
     NEPTUNO
 };
 
+//Grafo del villano
+typedef struct Vecino
+{
+    int destino;
+    struct Vecino *sig;
+}Vecino;
+
+typedef struct
+{
+    int id;
+    char nombre[20];
+    float x, y, z;
+    float h, v;
+    Vecino *adyacente;
+}Punto;
+
 //Objetos del sistema solar
 Planeta sol;
 Planeta planetas[TOTAL_PLANETAS];
-
 //Variable textura para las esferas
 static GLUquadric* quad = NULL;
 
 //Posicion fija de las estrellas
 static float estrellas[TOTAL_ESTRELLAS][3];
+
+//Texturas de personajes 
+static GLuint tex_villano = 0;
+
+//Grafo del Villano
+Punto grafo[TOTAL_PUNTOS];
+static float pose_origen[TOTAL_PUNTOS][3];
+static float pose_destino[TOTAL_PUNTOS][3];
+static int estado_villano = 1;//1=Serio, 2=Feliz, 3=Enojado, 4=Triste
+static float morph_t = 1.0f;//0.0 -> 1.0 para interpolacion suave
 
 //Variables de control
 static int pausado = 0;          //Tecla P: 0 = corriendo, 1 = pausado
@@ -58,6 +88,7 @@ static float rot_cam_x = 0.0f;
 static float rot_cam_y = 0.0f;
 static float escala_escena = 1.0f;
 static float rot_planeta_surf = 0.0f;
+static float anim_tiempo = 0.0f;
 
 //Luz Global/Direccional
 const GLfloat light0_ambient[]  ={0.25f, 0.25f, 0.28f, 1.0f};
@@ -82,6 +113,213 @@ const GLfloat mat_planeta_shin   =18.0f;
 const GLfloat mat_anillo_amb[]   ={0.35f, 0.30f, 0.20f, 1.0f};
 const GLfloat mat_anillo_diff[]  ={0.85f, 0.75f, 0.55f, 1.0f};
 const GLfloat mat_anillo_spec[]  ={0.15f, 0.15f, 0.10f, 1.0f};
+
+//Materiales del Villano
+const GLfloat mat_villano_amb[]   = {0.15f, 0.40f, 0.15f, 1.0f};
+const GLfloat mat_villano_diff[]  = {0.25f, 0.80f, 0.25f, 1.0f};
+const GLfloat mat_villano_spec[]  = {0.10f, 0.20f, 0.10f, 1.0f};
+const GLfloat mat_villano_shin[]  = {30.0f};
+const GLfloat mat_lineas[]        = {0.0f, 0.0f, 0.0f, 1.0f};
+const GLfloat mat_labios[]        = {0.20f, 0.30f, 0.20f, 1.0f};
+const GLfloat mat_ojos_villano[]  = {1.0f, 1.0f, 0.0f, 1.0f};
+
+//Coordenadas de los 80 puntos
+const struct {
+    char nom[20];
+    float x, y, z;
+} carita[TOTAL_PUNTOS] = {
+    //27 Puntos principales (Rojos)
+    {"MandibulaIzq",  -0.20f, -0.75f, -0.08f},//0
+    {"MentonCentro",   0.00f, -0.80f,  0.06f},//1
+    {"MandibulaDer",   0.20f, -0.75f, -0.08f},//2
+    {"ComisuraIzq",   -0.22f, -0.40f,  0.02f},//3
+    {"LabioInf",       0.00f, -0.45f,  0.08f},//4
+    {"LabioSup",       0.00f, -0.37f,  0.08f},//5
+    {"ComisuraDer",    0.22f, -0.40f,  0.02f},//6
+    {"AletaNasalIzq", -0.14f, -0.20f,  0.07f},//7
+    {"AletaNasalDer",  0.15f, -0.20f,  0.07f},//8
+    {"PuntaNariz",     0.00f,  0.05f,  0.18f},//9
+    {"OjoIzqInt",     -0.15f,  0.10f,  0.04f},//10
+    {"OjoIzqSup",     -0.25f,  0.07f,  0.03f},//11
+    {"OjoIzqExt",     -0.25f,  0.15f,  0.00f},//12
+    {"OjoIzqInf",     -0.40f,  0.10f, -0.02f},//13
+    {"CejaIzqExt",    -0.50f,  0.20f, -0.06f},//14
+    {"CejaIzqArco",   -0.40f,  0.30f, -0.02f},//15
+    {"CejaIzqInt",    -0.20f,  0.27f,  0.05f},//16
+    {"OjoDerInt",      0.14f,  0.10f,  0.04f},//17
+    {"OjoDerInf",      0.24f,  0.07f,  0.03f},//18
+    {"CejaDerInt",     0.16f,  0.26f,  0.05f},//19
+    {"OjoDerSup",      0.25f,  0.15f,  0.00f},//20
+    {"OjoDerExt",      0.39f,  0.10f, -0.02f},//21
+    {"CejaDerArco",    0.35f,  0.32f, -0.02f},//22
+    {"CejaDerExt",     0.45f,  0.24f, -0.06f},//23
+    {"FrenteDer",      0.20f,  0.70f, -0.02f},//24
+    {"FrenteCentro",   0.00f,  0.70f,  0.06f},//25
+    {"FrenteIzq",     -0.20f,  0.70f, -0.02f},//26
+
+    //53 Puntos extras (Negros)
+    {"27",  0.00f,  0.50f,  0.08f},
+    {"28",  0.00f,  1.00f,  0.00f},
+    {"29",  0.30f,  0.90f, -0.04f},
+    {"30", -0.30f,  0.90f, -0.04f},
+    {"31", -0.55f,  0.40f, -0.08f},
+    {"32",  0.55f,  0.40f, -0.08f},
+    {"33", -0.50f,  0.70f, -0.06f},
+    {"34",  0.50f,  0.70f, -0.06f},
+    {"35", -0.40f,  0.60f, -0.04f},
+    {"36",  0.40f,  0.60f, -0.04f},
+    {"37",  0.00f,  0.20f,  0.12f},
+    {"38", -0.05f,  0.10f,  0.10f},
+    {"39",  0.05f,  0.10f,  0.10f},
+    {"40",  0.00f, -0.20f,  0.09f},
+    {"41",  0.00f, -0.30f,  0.08f},
+    {"42", -0.10f, -0.35f,  0.05f},
+    {"43",  0.10f, -0.35f,  0.05f},
+    {"44", -0.20f, -0.45f, -0.02f},
+    {"45",  0.20f, -0.45f, -0.02f},
+    {"46",  0.00f, -0.60f,  0.05f},
+    {"47",  0.40f, -0.60f, -0.06f},
+    {"48", -0.40f, -0.60f, -0.06f},
+    {"49", -0.55f,  0.10f, -0.10f},
+    {"50",  0.55f,  0.15f, -0.10f},
+    {"51", -0.50f, -0.30f, -0.08f},
+    {"52",  0.50f, -0.30f, -0.08f},
+    {"53", -0.45f, -0.12f, -0.06f},
+    {"54",  0.45f, -0.12f, -0.06f},
+    {"55", -0.40f, -0.35f, -0.07f},
+    {"56",  0.40f, -0.35f, -0.07f},
+    {"57", -0.57f, -0.22f, -0.10f},
+    {"58",  0.56f, -0.23f, -0.10f},
+    {"59",  0.65f,  0.15f, -0.12f},
+    {"60",  0.65f,  0.00f, -0.12f},
+    {"61", -0.65f,  0.05f, -0.12f},
+    {"62",  0.65f,  0.20f, -0.12f},
+    {"63", -0.20f, -0.30f, -0.02f},
+    {"64",  0.20f, -0.30f, -0.02f},
+    {"65", -0.55f,  0.00f, -0.10f},
+    {"66",  0.19f,  0.14f,  0.02f},
+    {"67",  0.33f,  0.14f, -0.01f},
+    {"68",  0.33f,  0.08f, -0.01f},
+    {"69",  0.35f,  0.27f,  0.00f},
+    {"70", -0.40f,  0.25f,  0.00f},
+    {"71", -0.20f,  0.14f,  0.02f},
+    {"72", -0.35f,  0.14f, -0.01f},
+    {"73", -0.35f,  0.08f, -0.01f},
+    {"74", -0.65f,  0.15f, -0.12f},
+    {"75",  0.00f, -0.50f,  0.06f},
+    {"76", -0.65f,  0.10f, -0.12f},
+    {"77", -0.65f, -0.15f, -0.12f},
+    {"78",  0.65f, -0.10f, -0.12f},
+    {"79",  0.55f,  0.05f, -0.10f}
+};
+
+const int conexiones[][2] =
+{
+    //Contorno
+    {70, 14}, {70, 16}, {73, 11}, {73, 13}, {3, 0}, {0, 1}, {1, 2},
+    {2, 6}, {22, 23}, {69, 19}, {69, 23}, {70, 12}, {24, 25}, {69, 20},
+    {67, 23}, {72, 14}, {25, 26}, {26, 15}, {24, 22}, {0, 3}, {2, 6},
+    {33, 30}, {30, 28}, {28, 29}, {29, 34}, {34, 32}, {32, 50}, {50, 58},
+    {58, 47}, {47, 2}, {0, 48}, {48, 57}, {57, 49}, {49, 31}, {31, 33}, {26, 27},
+
+    //Ojos
+    {10, 11}, {12, 71}, {71, 10}, {12, 72}, {72, 13}, {13, 14}, {14, 15},
+    {15, 16}, {16, 10}, {17, 18}, {68, 21}, {68, 18}, {17, 19}, {19, 22},
+    {17, 66}, {66, 20}, {20, 67}, {67, 21}, {21, 23}, {14, 12}, {12, 16},
+    {19, 20}, {20, 23},
+
+    //Nariz y boca
+    {7, 9}, {9, 8}, {3, 4}, {3, 6}, {4, 6},
+
+    //Relleno de la malla
+    {31, 35}, {35, 33}, {35, 26}, {35, 30}, {26, 30}, {26, 28}, {28, 25},
+    {28, 24}, {24, 29}, {29, 36}, {36, 34}, {36, 22}, {23, 36}, {32, 36},
+    {27, 25}, {27, 24}, {24, 36}, {27, 36}, {27, 19}, {27, 16}, {16, 37},
+    {37, 19}, {35, 27}, {27, 22}, {27, 15}, {14, 35}, {15, 35}, {31, 14},
+    {14, 49}, {49, 13}, {13, 53}, {53, 57}, {53, 49}, {53, 51}, {57, 51},
+    {51, 48}, {48, 55}, {55, 51}, {55, 0}, {55, 3}, {73, 53}, {55, 63},
+    {63, 3}, {3, 44}, {44, 46}, {46, 45}, {45, 2}, {46, 1}, {46, 0},
+    {0, 44}, {44, 75}, {4, 46}, {46, 45}, {45, 75}, {45, 6}, {46, 2},
+    {3, 42}, {42, 5}, {5, 43}, {43, 6}, {5, 41}, {41, 40}, {40, 9},
+    {9, 37}, {37, 27}, {42, 63}, {63, 41}, {41, 7}, {7, 63}, {7, 10},
+    {7, 11}, {63, 11}, {42, 41}, {7, 38}, {38, 37}, {38, 16}, {10, 38},
+    {10, 9}, {38, 9}, {7, 40}, {40, 8}, {41, 64}, {41, 43}, {9, 39},
+    {39, 37}, {41, 8}, {8, 64}, {39, 17}, {39, 19}, {23, 32}, {9, 17},
+    {39, 8}, {8, 17}, {17, 8}, {8, 18}, {43, 64}, {64, 6}, {6, 56},
+    {56, 47}, {56, 2}, {56, 54}, {54, 21}, {21, 50}, {50, 23}, {68, 54},
+    {54, 58}, {58, 52}, {52, 54}, {52, 47}, {52, 56}, {53, 65}, {54, 50},
+    {64, 54}, {63, 53}, {18, 64}, {64, 68}, {73, 63}, {71, 16}, {66, 19},
+    {53, 55}, {64, 56}, {79, 54}
+};
+
+const int triangulos_piel[][3] =
+{
+    //Frente y craneo superior
+    {33, 30, 35}, {31, 33, 35}, {35, 30, 26}, {26, 30, 28},
+    {26, 28, 25}, {25, 28, 24}, {24, 28, 29}, {24, 29, 36},
+    {29, 34, 36}, {36, 34, 32}, {27, 26, 25}, {27, 25, 24},
+    {35, 26, 15}, {26, 27, 15}, {27, 24, 22}, {24, 36, 22},
+    {31, 35, 14}, {14, 35, 15}, {27, 15, 16}, {27, 16, 37},
+    {27, 37, 19}, {27, 19, 22}, {36, 22, 23}, {36, 23, 32},
+
+    //Contorno ocular y sienes
+    {70, 14, 12}, {70, 12, 16}, {12, 14, 72}, {72, 14, 13},
+    {16, 12, 71}, {16, 71, 10}, {31, 14, 49}, {14, 13, 49},
+    {49, 13, 53}, {49, 53, 57}, {13, 73, 53}, {73, 11, 63},
+    {73, 63, 53}, {11, 10, 7},  {11, 7, 63},
+    {69, 19, 20}, {69, 20, 23}, {19, 66, 20}, {19, 17, 66},
+    {20, 67, 23}, {67, 21, 23}, {23, 50, 32}, {23, 21, 50},
+    {21, 54, 50}, {50, 54, 58}, {21, 68, 54}, {68, 18, 64},
+    {68, 64, 54}, {17, 8, 18},  {18, 8, 64},
+
+    //Tabique y piramide nasal
+    {16, 38, 37}, {16, 10, 38}, {10, 7, 38},  {38, 7, 9},
+    {37, 38, 9},  {37, 9, 39},  {37, 39, 19}, {39, 17, 19},
+    {39, 8, 17},  {9, 8, 39},   {7, 9, 8},    {7, 40, 9},
+    {9, 40, 8},
+
+    //Mejillas y mandibula
+    {7, 41, 40},  {40, 41, 8},  {7, 63, 41},  {8, 41, 64},
+    {63, 42, 41}, {41, 43, 64}, {42, 5, 41},  {41, 5, 43},
+    {63, 3, 42},  {43, 6, 64},  {53, 51, 57}, {53, 55, 51},
+    {51, 55, 48}, {57, 51, 48}, {55, 0, 48},  {53, 63, 55},
+    {55, 63, 3},  {55, 3, 0},   {54, 58, 52}, {54, 52, 56},
+    {52, 47, 56}, {58, 47, 52}, {56, 2, 47},  {64, 56, 54},
+    {64, 6, 56},  {6, 2, 56},
+
+    //Menton y zona inferior de la boca
+    {3, 44, 0},   {0, 44, 46},  {0, 46, 1},   {1, 46, 2},
+    {2, 46, 45},  {2, 45, 6},   {3, 4, 44},   {4, 75, 44},
+    {75, 46, 44}, {4, 45, 75},  {75, 45, 46}, {4, 6, 45}
+};
+
+const int triangulos_labios[][3] =
+{
+    {3, 42, 5}, {3, 5, 6}, {6, 5, 43}, {3, 4, 6}
+};
+
+const int triangulos_cejas[][3] =
+{
+    {14, 15, 70}, {15, 16, 70}, {19, 22, 69}, {22, 23, 69}
+};
+
+const int triangulos_ojos[][3] =
+{
+    {10, 11, 71}, {11, 73, 71}, {73, 12, 71}, {73, 13, 12}, {13, 72, 12},
+    {17, 66, 18}, {66, 20, 18}, {20, 67, 18}, {67, 21, 18}, {21, 68, 18}
+};
+
+//Aplica color de material
+void aplicar_material(float r, float g, float b, float shininess)
+{
+    GLfloat amb[]  ={r * 0.35f, g * 0.35f, b * 0.35f, 1.0f};
+    GLfloat diff[] ={r, g, b, 1.0f};
+    GLfloat spec[] ={0.30f, 0.30f, 0.30f, 1.0f};
+    glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, amb);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, diff);
+    glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, spec);
+    glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, shininess);
+}
 
 //Cargar textura BMP
 GLuint cargarTexturaBMP(const char* ruta)
@@ -127,6 +365,451 @@ GLuint cargarTexturaBMP(const char* ruta)
 
     free(data);
     return id;
+}
+
+//Textura de escamas para el Villano
+void cargar_textura_villano(void)
+{
+    GLubyte imagen[TEX_HEIGHT][TEX_WIDTH][3];
+
+    for(int i = 0; i < TEX_HEIGHT; i++)
+    {
+        for(int j = 0; j < TEX_WIDTH; j++)
+        {
+            int res = (((i & 0x4) == 0) ^ ((j & 0x4) == 0));
+            imagen[i][j][0] = res ? 155 : 130;
+            imagen[i][j][1] = res ? 190 : 175;
+            imagen[i][j][2] = res ? 160 : 100;
+        }
+    }
+
+    glGenTextures(1, &tex_villano);
+    glBindTexture(GL_TEXTURE_2D, tex_villano);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, TEX_WIDTH, TEX_HEIGHT, 0, GL_RGB, GL_UNSIGNED_BYTE, imagen);
+}
+
+void crear_punto(int idx, const char* nom, float x, float y, float z)
+{
+    grafo[idx].id = idx;
+    strcpy(grafo[idx].nombre, nom);
+    grafo[idx].x = x;
+    grafo[idx].y = y;
+    grafo[idx].z = z;
+    grafo[idx].h = (x + 1.0f) * 0.5f;
+    grafo[idx].v = (y + 1.0f) * 0.5f;
+    grafo[idx].adyacente = NULL;
+}
+
+void conexion(int origen, int destino)
+{
+    Vecino *nuevo = (Vecino*)malloc(sizeof(Vecino));
+    nuevo->destino = destino;
+    nuevo->sig = grafo[origen].adyacente;
+    grafo[origen].adyacente = nuevo;
+}
+
+void liberar_grafo(void)
+{
+    for(int i = 0; i < TOTAL_PUNTOS; i++)
+    {
+        Vecino *actual = grafo[i].adyacente;
+        while(actual != NULL)
+        {
+            Vecino *temp = actual;
+            actual = actual->sig;
+            free(temp);
+        }
+        grafo[i].adyacente = NULL;
+    }
+}
+
+//Coordenadas de las 4 expresiones
+void calcular_pose_expresion(int estado, float destino[TOTAL_PUNTOS][3])
+{
+    for(int i = 0; i < TOTAL_PUNTOS; i++)
+    {
+        destino[i][0] = carita[i].x;
+        destino[i][1] = carita[i].y;
+        destino[i][2] = carita[i].z;
+    }
+
+    if(estado == 2)//Feliz
+    {
+        destino[3][1]  += 0.04f; destino[3][0]  -= 0.05f;
+        destino[6][1]  += 0.04f; destino[6][0]  += 0.05f;
+        destino[42][1] += 0.01f; destino[43][1] += 0.01f;
+        destino[44][1] += 0.01f; destino[44][0] -= 0.01f;
+        destino[45][1] += 0.01f; destino[45][0] += 0.01f;
+        destino[5][1]  += 0.01f;
+        destino[55][1] += 0.04f; destino[56][1] += 0.04f;
+        destino[63][1] += 0.01f; destino[64][1] += 0.01f;
+        destino[20][1] -= 0.01f; destino[12][1] -= 0.01f;
+        destino[18][1] += 0.01f; destino[11][1] += 0.01f;
+    }
+    else if(estado == 3)//Enojado
+    {
+        destino[16][1] -= 0.06f; destino[16][0] += 0.02f;
+        destino[19][1] -= 0.06f; destino[19][0] -= 0.02f;
+        destino[15][1] -= 0.03f; destino[22][1] -= 0.03f;
+        destino[37][1] -= 0.02f;
+        destino[3][1]  -= 0.02f; destino[3][0]  += 0.01f;
+        destino[6][1]  -= 0.02f; destino[6][0]  -= 0.01f;
+        destino[5][1]  -= 0.01f; destino[4][1]  += 0.01f;
+        destino[42][1] -= 0.02f; destino[43][1] -= 0.02f;
+        destino[44][1] -= 0.01f; destino[45][1] -= 0.01f;
+    }
+    else if(estado == 4)//Triste
+    {
+        destino[16][1] += 0.04f; destino[16][0] += 0.01f;
+        destino[19][1] += 0.04f; destino[19][0] -= 0.01f;
+        destino[14][1] -= 0.02f; destino[23][1] -= 0.02f;
+        destino[3][1]  -= 0.05f; destino[3][0]  -= 0.01f;
+        destino[6][1]  -= 0.05f; destino[6][0]  += 0.01f;
+        destino[4][1]  += 0.02f; destino[5][1]  -= 0.02f;
+        destino[42][1] -= 0.03f; destino[43][1] -= 0.03f;
+        destino[44][1] -= 0.03f; destino[45][1] -= 0.03f;
+    }
+}
+
+//Transicion hacia una nueva expresion facial
+void cambiar_expresion_villano(int nuevo_estado)
+{
+    if(nuevo_estado < 1 || nuevo_estado > 4) return;
+
+    for(int i = 0; i < TOTAL_PUNTOS; i++)
+    {
+        pose_origen[i][0] = grafo[i].x;
+        pose_origen[i][1] = grafo[i].y;
+        pose_origen[i][2] = grafo[i].z;
+    }
+
+    estado_villano = nuevo_estado;
+    calcular_pose_expresion(nuevo_estado, pose_destino);
+    morph_t = 0.0f;
+}
+
+//Interpola los 80 nodos entre pose_origen y pose_destino
+void interpolar_rostro(void)
+{
+    for(int i = 0; i < TOTAL_PUNTOS; i++)
+    {
+        grafo[i].x = pose_origen[i][0] + (pose_destino[i][0] - pose_origen[i][0]) * morph_t;
+        grafo[i].y = pose_origen[i][1] + (pose_destino[i][1] - pose_origen[i][1]) * morph_t;
+        grafo[i].z = pose_origen[i][2] + (pose_destino[i][2] - pose_origen[i][2]) * morph_t;
+        grafo[i].h = (grafo[i].x + 1.0f) * 0.5f;
+        grafo[i].v = (grafo[i].y + 1.0f) * 0.5f;
+    }
+}
+
+void dib_grafo(void)
+{
+    for(int i = 0; i < TOTAL_PUNTOS; i++)
+    {
+        crear_punto(i, carita[i].nom, carita[i].x, carita[i].y, carita[i].z);
+        pose_origen[i][0]  = carita[i].x;
+        pose_origen[i][1]  = carita[i].y;
+        pose_origen[i][2]  = carita[i].z;
+        pose_destino[i][0] = carita[i].x;
+        pose_destino[i][1] = carita[i].y;
+        pose_destino[i][2] = carita[i].z;
+    }
+
+    int lineas_tot = sizeof(conexiones)/sizeof(conexiones[0]);
+    for(int i = 0; i < lineas_tot; i++)
+    {
+        conexion(conexiones[i][0], conexiones[i][1]);
+    }
+}
+
+//Normal unitaria por producto cruz para el rostro
+void calcular_normal_triangulo(Punto p1, Punto p2, Punto p3, float *normal)
+{
+    float v1x = p2.x - p1.x;
+    float v1y = p2.y - p1.y;
+    float v1z = p2.z - p1.z;
+
+    float v2x = p3.x - p1.x;
+    float v2y = p3.y - p1.y;
+    float v2z = p3.z - p1.z;
+
+    normal[0] = v1y * v2z - v1z * v2y;
+    normal[1] = v1z * v2x - v1x * v2z;
+    normal[2] = v1x * v2y - v1y * v2x;
+
+    float len = sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
+    if(len > 1e-5f)
+    {
+        normal[0] /= len;
+        normal[1] /= len;
+        normal[2] /= len;
+    }
+}
+
+//Normal unitaria para triangulos
+void calcular_normal_vec(const float p1[3], const float p2[3], const float p3[3], float *normal)
+{
+    float v1x = p2[0] - p1[0], v1y = p2[1] - p1[1], v1z = p2[2] - p1[2];
+    float v2x = p3[0] - p1[0], v2y = p3[1] - p1[1], v2z = p3[2] - p1[2];
+
+    normal[0] = v1y * v2z - v1z * v2y;
+    normal[1] = v1z * v2x - v1x * v2z;
+    normal[2] = v1x * v2y - v1y * v2x;
+
+    float len = sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
+    if(len > 1e-5f)
+    {
+        normal[0] /= len;
+        normal[1] /= len;
+        normal[2] /= len;
+    }
+}
+
+void renderizar_triangulos(const int tris[][3], int total)
+{
+    glBegin(GL_TRIANGLES);
+    for(int i = 0; i < total; i++)
+    {
+        int v0 = tris[i][0];
+        int v1 = tris[i][1];
+        int v2 = tris[i][2];
+
+        float n[3];
+        calcular_normal_triangulo(grafo[v0], grafo[v1], grafo[v2], n);
+        glNormal3f(n[0], n[1], n[2]);
+
+        glTexCoord2f(grafo[v0].h, grafo[v0].v);
+        glVertex3f(grafo[v0].x, grafo[v0].y, grafo[v0].z);
+
+        glTexCoord2f(grafo[v1].h, grafo[v1].v);
+        glVertex3f(grafo[v1].x, grafo[v1].y, grafo[v1].z);
+
+        glTexCoord2f(grafo[v2].h, grafo[v2].v);
+        glVertex3f(grafo[v2].x, grafo[v2].y, grafo[v2].z);
+    }
+    glEnd();
+}
+
+//Dibuja el Villano
+void dibujar_villano(void)
+{
+    glPushMatrix();
+
+        //Piel con textura de escamas
+        glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, mat_villano_amb);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, mat_villano_diff);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, mat_villano_spec);
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SHININESS, mat_villano_shin);
+
+        glEnable(GL_TEXTURE_2D);
+        glBindTexture(GL_TEXTURE_2D, tex_villano);
+        glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+
+        int total_piel = sizeof(triangulos_piel)/sizeof(triangulos_piel[0]);
+        renderizar_triangulos(triangulos_piel, total_piel);
+
+        glDisable(GL_TEXTURE_2D);
+
+        //Rasgos faciales
+        glPushMatrix();
+            glTranslatef(0.0f, 0.0f, 0.004f);
+
+            //Labios
+            glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, mat_labios);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, mat_labios);
+            renderizar_triangulos(triangulos_labios, sizeof(triangulos_labios)/sizeof(triangulos_labios[0]));
+
+            //Cejas
+            glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, mat_lineas);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, mat_lineas);
+            renderizar_triangulos(triangulos_cejas, sizeof(triangulos_cejas)/sizeof(triangulos_cejas[0]));
+
+            //Ojos amarillos
+            glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, mat_ojos_villano);
+            glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, mat_ojos_villano);
+            renderizar_triangulos(triangulos_ojos, sizeof(triangulos_ojos)/sizeof(triangulos_ojos[0]));
+
+            //Pupilas reptilianas rojas
+            glDisable(GL_LIGHTING);
+            glLineWidth(3.5f);
+            glColor3f(0.85f, 0.0f, 0.0f);
+            glBegin(GL_LINES);
+                float cx_izq = (grafo[10].x + grafo[13].x) / 2.0f;
+                glVertex3f(cx_izq, grafo[12].y - 0.002f, grafo[10].z + 0.003f);
+                glVertex3f(cx_izq, grafo[11].y + 0.002f, grafo[10].z + 0.003f);
+
+                float cx_der = (grafo[17].x + grafo[21].x) / 2.0f;
+                glVertex3f(cx_der, grafo[20].y - 0.002f, grafo[17].z + 0.003f);
+                glVertex3f(cx_der, grafo[18].y + 0.002f, grafo[17].z + 0.003f);
+            glEnd();
+            glEnable(GL_LIGHTING);
+        glPopMatrix();
+    glPopMatrix();
+}
+
+//Personajes
+void dibujar_brazo(float largo, float grosor)
+{
+    glPushMatrix();
+        glScalef(grosor, largo, grosor);
+        glutSolidCube(1.0f);
+    glPopMatrix();
+}
+
+//Xancho
+void dibujar_xancho(void)
+{
+    float balanceo = sinf(anim_tiempo * 5.0f) * 12.0f;
+
+    glPushMatrix();
+        glScalef(0.65f, 0.65f, 0.65f);
+
+        glDisable(GL_TEXTURE_2D);
+
+        //Parte inferior(roja)
+        aplicar_material(0.95f, 0.18f, 0.18f, 35.0f);
+        glPushMatrix();
+            glTranslatef(0.0f, -0.20f, 0.0f);
+            glScalef(1.0f, 1.2f, 1.0f);
+            gluSphere(quad, 0.30f, 20, 20);
+        glPopMatrix();
+
+        //Parte superior(amarilla)
+        aplicar_material(1.00f, 0.88f, 0.12f, 35.0f);
+        glPushMatrix();
+            glTranslatef(0.0f, 0.20f, 0.0f);
+            glScalef(1.0f, 1.2f, 1.0f);
+            gluSphere(quad, 0.30f, 20, 20);
+        glPopMatrix();
+
+        //Ojo izquierdo
+        glPushMatrix();
+            glTranslatef(-0.12f, 0.08f, 0.27f);
+            aplicar_material(0.98f, 0.98f, 0.98f, 40.0f);
+            glutSolidSphere(0.08f, 12, 12);
+            glTranslatef(0.0f, 0.0f, 0.055f);
+            aplicar_material(0.05f, 0.05f, 0.05f, 20.0f);
+            glutSolidSphere(0.04f, 10, 10);
+        glPopMatrix();
+
+        //Ojo derecho
+        glPushMatrix();
+            glTranslatef(0.12f, 0.08f, 0.27f);
+            aplicar_material(0.98f, 0.98f, 0.98f, 40.0f);
+            glutSolidSphere(0.08f, 12, 12);
+            glTranslatef(0.0f, 0.0f, 0.055f);
+            aplicar_material(0.05f, 0.05f, 0.05f, 20.0f);
+            glutSolidSphere(0.04f, 10, 10);
+        glPopMatrix();
+
+        //Boca
+        glPushMatrix();
+            aplicar_material(0.08f, 0.08f, 0.08f, 10.0f);
+            glTranslatef(0.0f, -0.09f, 0.28f);
+            glScalef(0.35f, 0.18f, 0.10f);
+            glutSolidSphere(0.25f, 14, 14);
+        glPopMatrix();
+
+        //Brazo izquierdo
+        aplicar_material(0.95f, 0.18f, 0.18f, 25.0f);
+        glPushMatrix();
+            glTranslatef(-0.34f, 0.02f, 0.0f);
+            glRotatef(40.0f + balanceo, 0.0f, 0.0f, 1.0f);
+            dibujar_brazo(0.38f, 0.06f);
+        glPopMatrix();
+
+        //Brazo derecho
+        glPushMatrix();
+            glTranslatef(0.34f, 0.02f, 0.0f);
+            glRotatef(-40.0f - balanceo, 0.0f, 0.0f, 1.0f);
+            dibujar_brazo(0.38f, 0.06f);
+        glPopMatrix();
+
+        //Pierna y pie izquierdo
+        glPushMatrix();
+            glTranslatef(-0.12f, -0.55f, 0.0f);
+            glPushMatrix();
+                glScalef(0.07f, 0.30f, 0.07f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+            glPushMatrix();
+                glTranslatef(0.0f, -0.17f, 0.03f);
+                glScalef(0.14f, 0.05f, 0.14f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+        glPopMatrix();
+
+        //Pierna y pie derecho
+        glPushMatrix();
+            glTranslatef(0.12f, -0.55f, 0.0f);
+            glPushMatrix();
+                glScalef(0.07f, 0.30f, 0.07f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+            glPushMatrix();
+                glTranslatef(0.0f, -0.17f, 0.03f);
+                glScalef(0.14f, 0.05f, 0.14f);
+                glutSolidCube(1.0f);
+            glPopMatrix();
+        glPopMatrix();
+    glPopMatrix();
+}
+
+//Ojo Illuminati
+void dibujar_ojo_illuminati(void)
+{
+    float vTop[3] = { 0.0f,  0.6f,  0.0f};
+    float v1[3]   = {-0.6f, -0.3f,  0.4f};
+    float v2[3]   = { 0.6f, -0.3f,  0.4f};
+    float v3[3]   = { 0.0f, -0.3f, -0.6f};
+    float n[3];
+
+    glPushMatrix();
+        glDisable(GL_TEXTURE_2D);
+        glScalef(0.65f, 0.65f, 0.65f);
+
+        //Piramide
+        aplicar_material(0.35f, 0.92f, 0.25f, 40.0f);
+        glBegin(GL_TRIANGLES);
+            calcular_normal_vec(vTop, v1, v2, n);
+            glNormal3fv(n);
+            glVertex3fv(vTop); glVertex3fv(v1); glVertex3fv(v2);
+
+            calcular_normal_vec(vTop, v2, v3, n);
+            glNormal3fv(n);
+            glVertex3fv(vTop); glVertex3fv(v2); glVertex3fv(v3);
+
+            calcular_normal_vec(vTop, v3, v1, n);
+            glNormal3fv(n);
+            glVertex3fv(vTop); glVertex3fv(v3); glVertex3fv(v1);
+
+            calcular_normal_vec(v1, v3, v2, n);
+            glNormal3fv(n);
+            glVertex3fv(v1); glVertex3fv(v3); glVertex3fv(v2);
+        glEnd();
+
+        //Ojo central
+        glPushMatrix();
+            glTranslatef(0.0f, 0.05f, 0.30f);
+
+            //Esclerotica blanca
+            aplicar_material(0.98f, 0.98f, 0.98f, 50.0f);
+            glutSolidSphere(0.13f, 16, 16);
+
+            //Iris azul
+            aplicar_material(0.05f, 0.35f, 0.95f, 50.0f);
+            glTranslatef(0.0f, 0.0f, 0.065f);
+            glutSolidSphere(0.075f, 16, 16);
+
+            //Pupila negra
+            aplicar_material(0.02f, 0.02f, 0.02f, 20.0f);
+            glTranslatef(0.0f, 0.0f, 0.045f);
+            glutSolidSphere(0.038f, 12, 12);
+        glPopMatrix();
+    glPopMatrix();
 }
 
 //Inicializar planetas y cargar sus 8 texturas
@@ -401,18 +1084,24 @@ void update(int valor)
 {
     if(!pausado) 
     {
+       anim_tiempo += 0.016f;
+
         for(int i = 0; i < TOTAL_PLANETAS; i++) 
         {
             planetas[i].angulo += planetas[i].velocidad;
             if (planetas[i].angulo >= 360.0f) 
-            {
                 planetas[i].angulo -= 360.0f;
-            }
         }
         rot_planeta_surf += 0.08f;
         if(rot_planeta_surf >= 360.0f) 
-        {
             rot_planeta_surf -= 360.0f;
+
+        //Avance del morphing facial del Villano
+        if(morph_t < 1.0f)
+        {
+            morph_t += 0.04f;
+            if(morph_t > 1.0f) morph_t = 1.0f;
+            interpolar_rostro();
         }
     }
     glutPostRedisplay();
@@ -458,6 +1147,32 @@ void display(void)
         if(vista_superficie) 
         {
             dibujar_superficie_planeta(planeta_actual);
+
+            float rebote_xancho  = fabsf(sinf(anim_tiempo * 3.5f)) * 0.14f;
+            float flotar_ojo     = sinf(anim_tiempo * 2.5f) * 0.12f;
+            float flotar_villano = sinf(anim_tiempo * 2.0f) * 0.15f;
+
+            //Xancho sobre la superficie del planeta
+            glPushMatrix();
+                glTranslatef(-1.35f, -0.05f + rebote_xancho, 1.5f);
+                glRotatef(22.0f, 0.0f, 1.0f, 0.0f);
+                dibujar_xancho();
+            glPopMatrix();
+
+            //Ojo Illuminati flotando arriba de Xancho
+            glPushMatrix();
+                glTranslatef(-1.45f, 1.45f + flotar_ojo, 0.8f);
+                glRotatef(anim_tiempo * 35.0f, 0.0f, 1.0f, 0.0f);
+                dibujar_ojo_illuminati();
+            glPopMatrix();
+
+            //Villano Reptiliano frente a Xancho
+            glPushMatrix();
+                glTranslatef(1.35f, 0.90f + flotar_villano, 1.1f);
+                glRotatef(-18.0f, 0.0f, 1.0f, 0.0f);
+                glScalef(1.15f, 1.15f, 1.15f);
+                dibujar_villano();
+            glPopMatrix();
         }else 
         {
             dibujar_sistema_solar();
@@ -479,7 +1194,7 @@ void display(void)
     dibujar_texto_2d(20, 565, buffer);
 
     glColor3f(0.8f, 0.9f, 1.0f);
-    dibujar_texto_2d(20, 20, "'V' Vista | '1-8' Planeta | 'Flechas' Rotar | 'd/s' Escala | 'P' Pausa | 'R' Reset");
+    dibujar_texto_2d(20, 20, "'V' Vista | '1-8' Planeta | 'Flechas' Rotar | 'd/s' Escala | 'P' Pausa | 'R' Reset | 'E' Expresion");
 
     if(pausado) 
     {
@@ -524,6 +1239,7 @@ void normalKeys(unsigned char key, int x, int y)
         case 'q':
         case 'Q':
         case 27://Escape
+            liberar_grafo();
             if (quad != NULL) gluDeleteQuadric(quad);
             exit(0);
             break;
@@ -543,6 +1259,12 @@ void normalKeys(unsigned char key, int x, int y)
             rot_cam_x = 0.0f;
             rot_cam_y = 0.0f;
             escala_escena = 1.0f;
+            cambiar_expresion_villano(1);
+            break;
+        case 'e':
+        case 'E':
+            //Cicla entre las 4 expresiones (1 -> 2 -> 3 -> 4 -> 1)
+            cambiar_expresion_villano((estado_villano % 4) + 1);
             break;
         case 'd':
         case 'D':
@@ -613,6 +1335,8 @@ void init(void)
     gluQuadricTexture(quad, GL_TRUE);
     gluQuadricNormals(quad, GLU_SMOOTH);
 
+    dib_grafo();
+    cargar_textura_villano();
     inicializar_estrellas();
     inicializar_planetas();
 }
