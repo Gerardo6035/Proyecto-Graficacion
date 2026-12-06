@@ -61,6 +61,50 @@ typedef struct
     Vecino *adyacente;
 }Punto;
 
+//Estados del juego
+typedef enum
+{
+    ESTADO_MENU = 0,
+    ESTADO_OPCION,
+    ESTADO_JUEGO,
+    ESTADO_PAUSA,
+    ESTADO_VICTORIA,
+    ESTADO_DERROTA
+}EstadoJuego;
+
+typedef struct NodoEstado
+{
+    EstadoJuego estado;
+    struct NodoEstado *sig;
+}NodoEstado;
+
+//Cola de los 3 niveles con diferente dificultad
+typedef struct NodoNivel
+{
+    int numero;
+    char dificultad[15];
+    int vida_jefe;
+    float vel_jefe;
+    int cadencia_jefe;
+    struct NodoNivel *sig;
+}NodoNivel;
+
+typedef struct
+{
+    NodoNivel *frente;
+    NodoNivel *final;
+}ColaNiveles;
+
+//Arbol de 3 nodos para elegir mejora
+typedef struct NodoOpcion
+{
+    char pregunta[80];
+    int bono_vida;
+    int bono_ataque;
+    struct NodoOpcion *izq;
+    struct NodoOpcion *der;
+}NodoOpcion;
+
 //Objetos del sistema solar
 Planeta sol;
 Planeta planetas[TOTAL_PLANETAS];
@@ -89,6 +133,19 @@ static float rot_cam_y = 0.0f;
 static float escala_escena = 1.0f;
 static float rot_planeta_surf = 0.0f;
 static float anim_tiempo = 0.0f;
+
+//Variables de estados, niveles y mejora
+static NodoEstado *pila_estados = NULL;
+static ColaNiveles cola_niveles = {NULL, NULL};
+static NodoOpcion *raiz_opcion = NULL;
+
+static int nivel_actual = 1;
+static char dif_actual[15] = "Facil";
+static int vida_jefe_max = 100;
+static float vel_jefe = 1.5f;
+static int cadencia_jefe = 110;
+static int extra_vida = 0;
+static int extra_ataque = 0;
 
 //Luz Global/Direccional
 const GLfloat light0_ambient[]  ={0.25f, 0.25f, 0.28f, 1.0f};
@@ -549,25 +606,6 @@ void calcular_normal_triangulo(Punto p1, Punto p2, Punto p3, float *normal)
     }
 }
 
-//Normal unitaria para triangulos
-void calcular_normal_vec(const float p1[3], const float p2[3], const float p3[3], float *normal)
-{
-    float v1x = p2[0] - p1[0], v1y = p2[1] - p1[1], v1z = p2[2] - p1[2];
-    float v2x = p3[0] - p1[0], v2y = p3[1] - p1[1], v2z = p3[2] - p1[2];
-
-    normal[0] = v1y * v2z - v1z * v2y;
-    normal[1] = v1z * v2x - v1x * v2z;
-    normal[2] = v1x * v2y - v1y * v2x;
-
-    float len = sqrtf(normal[0]*normal[0] + normal[1]*normal[1] + normal[2]*normal[2]);
-    if(len > 1e-5f)
-    {
-        normal[0] /= len;
-        normal[1] /= len;
-        normal[2] /= len;
-    }
-}
-
 void renderizar_triangulos(const int tris[][3], int total)
 {
     glBegin(GL_TRIANGLES);
@@ -758,60 +796,6 @@ void dibujar_xancho(void)
     glPopMatrix();
 }
 
-//Ojo Illuminati
-void dibujar_ojo_illuminati(void)
-{
-    float vTop[3] = { 0.0f,  0.6f,  0.0f};
-    float v1[3]   = {-0.6f, -0.3f,  0.4f};
-    float v2[3]   = { 0.6f, -0.3f,  0.4f};
-    float v3[3]   = { 0.0f, -0.3f, -0.6f};
-    float n[3];
-
-    glPushMatrix();
-        glDisable(GL_TEXTURE_2D);
-        glScalef(0.65f, 0.65f, 0.65f);
-
-        //Piramide
-        aplicar_material(0.35f, 0.92f, 0.25f, 40.0f);
-        glBegin(GL_TRIANGLES);
-            calcular_normal_vec(vTop, v1, v2, n);
-            glNormal3fv(n);
-            glVertex3fv(vTop); glVertex3fv(v1); glVertex3fv(v2);
-
-            calcular_normal_vec(vTop, v2, v3, n);
-            glNormal3fv(n);
-            glVertex3fv(vTop); glVertex3fv(v2); glVertex3fv(v3);
-
-            calcular_normal_vec(vTop, v3, v1, n);
-            glNormal3fv(n);
-            glVertex3fv(vTop); glVertex3fv(v3); glVertex3fv(v1);
-
-            calcular_normal_vec(v1, v3, v2, n);
-            glNormal3fv(n);
-            glVertex3fv(v1); glVertex3fv(v3); glVertex3fv(v2);
-        glEnd();
-
-        //Ojo central
-        glPushMatrix();
-            glTranslatef(0.0f, 0.05f, 0.30f);
-
-            //Esclerotica blanca
-            aplicar_material(0.98f, 0.98f, 0.98f, 50.0f);
-            glutSolidSphere(0.13f, 16, 16);
-
-            //Iris azul
-            aplicar_material(0.05f, 0.35f, 0.95f, 50.0f);
-            glTranslatef(0.0f, 0.0f, 0.065f);
-            glutSolidSphere(0.075f, 16, 16);
-
-            //Pupila negra
-            aplicar_material(0.02f, 0.02f, 0.02f, 20.0f);
-            glTranslatef(0.0f, 0.0f, 0.045f);
-            glutSolidSphere(0.038f, 12, 12);
-        glPopMatrix();
-    glPopMatrix();
-}
-
 //Inicializar planetas y cargar sus 8 texturas
 void inicializar_planetas(void) 
 {
@@ -955,6 +939,18 @@ void dibujar_texto_2d(float x, float y, const char *texto)
     glEnable(GL_LIGHTING);
 }
 
+//Dibujar texto centrado en X (sobre ancho base 800)
+void dibujar_texto_centrado(float y, const char *texto)
+{
+    int ancho = 0;
+    for(const char *c = texto; *c != '\0'; c++)
+    {
+        ancho += glutBitmapWidth(GLUT_BITMAP_HELVETICA_18, *c);
+    }
+    float x = (800.0f - (float)ancho) / 2.0f;
+    dibujar_texto_2d(x, y, texto);
+}
+
 //Dibujar estrellas de fondo
 void dibujar_estrellas(void) 
 {
@@ -1079,6 +1075,141 @@ void dibujar_superficie_planeta(int idx)
     glPopMatrix();
 }
 
+//Pila de estados
+void push_estado(EstadoJuego e)
+{
+    NodoEstado *nuevo=(NodoEstado*)malloc(sizeof(NodoEstado));
+    if(!nuevo) return;
+    nuevo->estado =e;
+    nuevo->sig =pila_estados;
+    pila_estados =nuevo;
+}
+
+void pop_estado(void)
+{
+    if(pila_estados == NULL) return;
+    NodoEstado *tmp=pila_estados;
+    pila_estados=pila_estados->sig;
+    free(tmp);
+}
+
+EstadoJuego estado_actual(void)
+{
+    if(pila_estados == NULL) return ESTADO_MENU;
+    return pila_estados->estado;
+}
+
+void liberar_pila(void)
+{
+    while(pila_estados != NULL) pop_estado();
+}
+
+//Cola de los 3 niveles globales
+void encolar_nivel(int num, const char *dif, int vida, float vel, int cad)
+{
+    NodoNivel *nuevo=(NodoNivel*)malloc(sizeof(NodoNivel));
+    if(!nuevo) return;
+    nuevo->numero =num;
+    strcpy(nuevo->dificultad, dif);
+    nuevo->vida_jefe =vida;
+    nuevo->vel_jefe =vel;
+    nuevo->cadencia_jefe =cad;
+    nuevo->sig = NULL;
+
+    if(cola_niveles.final == NULL)
+    {
+        cola_niveles.frente=nuevo;
+        cola_niveles.final=nuevo;
+    }else
+    {
+        cola_niveles.final->sig=nuevo;
+        cola_niveles.final=nuevo;
+    }
+}
+
+void liberar_cola(void)
+{
+    while(cola_niveles.frente !=NULL)
+    {
+        NodoNivel *tmp = cola_niveles.frente;
+        cola_niveles.frente = cola_niveles.frente->sig;
+        free(tmp);
+    }
+    cola_niveles.final =NULL;
+}
+
+void inicializar_niveles(void)
+{
+    liberar_cola();
+    //Nivel 1: Facil | Nivel 2: Medio | Nivel 3: Dificil
+    encolar_nivel(1, "Facil",   100, 1.5f, 110);
+    encolar_nivel(2, "Medio",   150, 2.4f, 75);
+    encolar_nivel(3, "Dificil", 200, 3.3f, 50);
+}
+
+int siguiente_nivel(void)
+{
+    if(cola_niveles.frente == NULL) return 0;
+
+    NodoNivel *tmp = cola_niveles.frente;
+    nivel_actual = tmp->numero;
+    strcpy(dif_actual, tmp->dificultad);
+    vida_jefe_max = tmp->vida_jefe;
+    vel_jefe = tmp->vel_jefe;
+    cadencia_jefe = tmp->cadencia_jefe;
+
+    cola_niveles.frente = tmp->sig;
+    if(cola_niveles.frente == NULL) cola_niveles.final = NULL;
+    free(tmp);
+
+    cambiar_expresion_villano(1);
+    return 1;
+}
+
+//Arbol de 3 nodos para elegir mejora
+NodoOpcion* crear_opcion(const char *txt, int bv, int ba)
+{
+    NodoOpcion *n = (NodoOpcion*)malloc(sizeof(NodoOpcion));
+    if(!n) return NULL;
+    strcpy(n->pregunta, txt);
+    n->bono_vida = bv;
+    n->bono_ataque = ba;
+    n->izq = NULL;
+    n->der = NULL;
+    return n;
+}
+
+void inicializar_opciones(void)
+{
+    raiz_opcion = crear_opcion("Que opcion deseas para la mision?", 0, 0);
+    raiz_opcion->izq = crear_opcion("Escudo", 30, 0);
+    raiz_opcion->der = crear_opcion("Ataque", 0, 10);
+}
+
+void liberar_opciones(NodoOpcion *n)
+{
+    if(n == NULL) return;
+    liberar_opciones(n->izq);
+    liberar_opciones(n->der);
+    free(n);
+}
+
+void iniciar_partida(void)
+{
+    vista_superficie =1;
+    rot_cam_x =0.0f;
+    rot_cam_y =0.0f;
+    escala_escena =1.0f;
+    pausado =0;
+
+    inicializar_niveles();
+    siguiente_nivel();
+
+    liberar_pila();
+    push_estado(ESTADO_MENU);
+    push_estado(ESTADO_JUEGO);
+}
+
 //Ciclo de actualizacion a 60 FPS(16 ms)
 void update(int valor) 
 {
@@ -1114,7 +1245,10 @@ void display(void)
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 
-    if(vista_superficie) 
+    EstadoJuego est = estado_actual();
+    int ver_planeta = (vista_superficie && est != ESTADO_MENU && est != ESTADO_VICTORIA && est != ESTADO_DERROTA);
+
+    if(ver_planeta) 
     {
         gluLookAt(0.0f, 1.8f, 7.5f,
                   0.0f, 0.4f, 0.0f,
@@ -1144,13 +1278,12 @@ void display(void)
     //Escenario con escalado
     glPushMatrix();
         glScalef(escala_escena, escala_escena, escala_escena);
-        if(vista_superficie) 
+        if(ver_planeta) 
         {
             dibujar_superficie_planeta(planeta_actual);
 
             float rebote_xancho  = fabsf(sinf(anim_tiempo * 3.5f)) * 0.14f;
-            float flotar_ojo     = sinf(anim_tiempo * 2.5f) * 0.12f;
-            float flotar_villano = sinf(anim_tiempo * 2.0f) * 0.15f;
+            float flotar_villano = sinf(anim_tiempo * vel_jefe) * 0.25f;
 
             //Xancho sobre la superficie del planeta
             glPushMatrix();
@@ -1159,20 +1292,16 @@ void display(void)
                 dibujar_xancho();
             glPopMatrix();
 
-            //Ojo Illuminati flotando arriba de Xancho
-            glPushMatrix();
-                glTranslatef(-1.45f, 1.45f + flotar_ojo, 0.8f);
-                glRotatef(anim_tiempo * 35.0f, 0.0f, 1.0f, 0.0f);
-                dibujar_ojo_illuminati();
-            glPopMatrix();
-
             //Villano Reptiliano frente a Xancho
-            glPushMatrix();
-                glTranslatef(1.35f, 0.90f + flotar_villano, 1.1f);
-                glRotatef(-18.0f, 0.0f, 1.0f, 0.0f);
-                glScalef(1.15f, 1.15f, 1.15f);
-                dibujar_villano();
-            glPopMatrix();
+            if(est != ESTADO_OPCION)
+            {
+                glPushMatrix();
+                    glTranslatef(1.35f, 0.90f + flotar_villano, 1.1f);
+                    glRotatef(-18.0f, 0.0f, 1.0f, 0.0f);
+                    glScalef(1.15f, 1.15f, 1.15f);
+                    dibujar_villano();
+                glPopMatrix();
+            }
         }else 
         {
             dibujar_sistema_solar();
@@ -1180,26 +1309,50 @@ void display(void)
     glPopMatrix();
 
     //HUD
-    char buffer[110];
-    glColor3f(1.0f, 1.0f, 1.0f);
-    if(vista_superficie) 
+    if(est == ESTADO_MENU)
     {
-        snprintf(buffer, sizeof(buffer), "Escenario: Superficie de %s | Escala: %.1fx (1-8 cambiar planeta)",
-                planetas[planeta_actual].nombre, escala_escena);
-    }else 
-    {
-        snprintf(buffer, sizeof(buffer), "Escenario: Sistema Solar Completo | Escala: %.1fx",
-                escala_escena);
+        glColor3f(1.0f, 0.88f, 0.2f);
+        dibujar_texto_centrado(572, "SUPERVIVENCIA PLANETARIA");
+        glColor3f(1.0f, 1.0f, 1.0f);
+        dibujar_texto_centrado(544, "[ENTER] Iniciar  |  [Q] Salir");
     }
-    dibujar_texto_2d(20, 565, buffer);
-
-    glColor3f(0.8f, 0.9f, 1.0f);
-    dibujar_texto_2d(20, 20, "'V' Vista | '1-8' Planeta | 'Flechas' Rotar | 'd/s' Escala | 'P' Pausa | 'R' Reset | 'E' Expresion");
-
-    if(pausado) 
+    else if(est == ESTADO_OPCION && raiz_opcion != NULL)
     {
-        glColor3f(1.0f, 0.85f, 0.2f);
-        dibujar_texto_2d(340, 300, "PAUSADO");
+        glColor3f(0.4f, 1.0f, 0.4f);
+        dibujar_texto_centrado(572, raiz_opcion->pregunta);
+        glColor3f(1.0f, 1.0f, 1.0f);
+        dibujar_texto_centrado(544, "[1] Escudo (+30 Vida)  |  [2] Ataque (+10 Poder)");
+    }
+    else if(est == ESTADO_VICTORIA)
+    {
+        glColor3f(0.3f, 1.0f, 0.4f);
+        dibujar_texto_centrado(572, "VICTORIA! 3 NIVELES COMPLETADOS");
+        glColor3f(1.0f, 1.0f, 1.0f);
+        dibujar_texto_centrado(544, "[ENTER] Volver al Menu");
+    }
+    else
+    {
+        char buffer[110];
+        glColor3f(1.0f, 1.0f, 1.0f);
+        if(vista_superficie) 
+        {
+            snprintf(buffer, sizeof(buffer), "Nivel %d/3 (%s) | Planeta: %s | Jefe HP:%d | +%dHP +%dATK",
+                    nivel_actual, dif_actual, planetas[planeta_actual].nombre, vida_jefe_max, extra_vida, extra_ataque);
+        }else 
+        {
+            snprintf(buffer, sizeof(buffer), "Escenario: Sistema Solar Completo | Escala: %.1fx",
+                    escala_escena);
+        }
+        dibujar_texto_2d(20, 574, buffer);
+
+        glColor3f(0.8f, 0.9f, 1.0f);
+        dibujar_texto_2d(15, 15, "'N' Nivel | '1-8' Planeta | 'V' Vista | 'd/s' Escala | 'E' Expr | 'P' Pausa");
+
+        if(pausado) 
+        {
+            glColor3f(1.0f, 0.85f, 0.2f);
+            dibujar_texto_centrado(540, "PAUSADO");
+        }
     }
 
     glutSwapBuffers();
@@ -1234,18 +1387,50 @@ void specialKeys(int key, int x, int y)
 
 void normalKeys(unsigned char key, int x, int y) 
 {
+    EstadoJuego est = estado_actual();
+
     switch (key) 
     {
         case 'q':
         case 'Q':
         case 27://Escape
+            liberar_pila();
+            liberar_cola();
+            liberar_opciones(raiz_opcion);
             liberar_grafo();
             if (quad != NULL) gluDeleteQuadric(quad);
             exit(0);
             break;
+        case 13://Enter
+            if (est == ESTADO_MENU)
+                push_estado(ESTADO_OPCION);
+            else if (est == ESTADO_VICTORIA || est == ESTADO_DERROTA)
+            {
+                pausado = 0;
+                liberar_pila();
+                push_estado(ESTADO_MENU);
+            }
+            break;
         case 'p':
         case 'P':
-            pausado = !pausado;
+            if (est == ESTADO_JUEGO)
+            {
+                push_estado(ESTADO_PAUSA);
+                pausado = 1;
+            }
+            else if (est == ESTADO_PAUSA)
+            {
+                pop_estado();
+                pausado = 0;
+            }
+            break;
+        case 'n':
+        case 'N':
+            if (est == ESTADO_JUEGO)
+            {
+                if (!siguiente_nivel())
+                    push_estado(ESTADO_VICTORIA);
+            }
             break;
         case 'v':
         case 'V':
@@ -1274,11 +1459,25 @@ void normalKeys(unsigned char key, int x, int y)
         case 'S':
             if (escala_escena > 0.15f) escala_escena -= 0.1f;
             break;
-        case '1': 
-            planeta_actual = MERCURIO; 
+        case '1':
+            if (est == ESTADO_OPCION && raiz_opcion != NULL)
+            {
+                extra_vida = raiz_opcion->izq->bono_vida;
+                extra_ataque = raiz_opcion->izq->bono_ataque;
+                iniciar_partida();
+            }
+            else
+                planeta_actual = MERCURIO;
             break;
-        case '2': 
-            planeta_actual = VENUS;
+        case '2':
+            if (est == ESTADO_OPCION && raiz_opcion != NULL)
+            {
+                extra_vida = raiz_opcion->der->bono_vida;
+                extra_ataque = raiz_opcion->der->bono_ataque;
+                iniciar_partida();
+            }
+            else
+                planeta_actual = VENUS;
             break;
         case '3': 
             planeta_actual = TIERRA;
@@ -1339,6 +1538,9 @@ void init(void)
     cargar_textura_villano();
     inicializar_estrellas();
     inicializar_planetas();
+
+    inicializar_opciones();
+    push_estado(ESTADO_MENU);
 }
 
 int main(int argc, char **argv) 
