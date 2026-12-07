@@ -105,6 +105,15 @@ typedef struct NodoOpcion
     struct NodoOpcion *der;
 }NodoOpcion;
 
+//Lista enlazada de proyectiles
+typedef struct Proyectil
+{
+    float x, y, z;
+    float vx;
+    int es_enemigo;
+    struct Proyectil *sig;
+}Proyectil;
+
 //Objetos del sistema solar
 Planeta sol;
 Planeta planetas[TOTAL_PLANETAS];
@@ -146,6 +155,13 @@ static float vel_jefe = 1.5f;
 static int cadencia_jefe = 110;
 static int extra_vida = 0;
 static int extra_ataque = 0;
+
+//Variables de proyectiles y movimiento de Xancho
+static Proyectil *lista_proyectiles = NULL;
+static float xancho_x = -1.35f;
+static float xancho_y = -0.05f;
+static float vel_salto = 0.0f;
+static int en_suelo = 1;
 
 //Luz Global/Direccional
 const GLfloat light0_ambient[]  ={0.25f, 0.25f, 0.28f, 1.0f};
@@ -1104,6 +1120,72 @@ void liberar_pila(void)
     while(pila_estados != NULL) pop_estado();
 }
 
+//Lista enlazada de proyectiles
+void agregar_proyectil(float x, float y, float z, float vx, int es_enemigo)
+{
+    Proyectil *nuevo =(Proyectil*)malloc(sizeof(Proyectil));
+    if(!nuevo) return;
+    nuevo->x =x;
+    nuevo->y =y;
+    nuevo->z =z;
+    nuevo->vx =vx;
+    nuevo->es_enemigo =es_enemigo;
+    nuevo->sig =lista_proyectiles;
+    lista_proyectiles =nuevo;
+}
+
+void liberar_proyectiles(void)
+{
+    while(lista_proyectiles != NULL)
+    {
+        Proyectil *tmp =lista_proyectiles;
+        lista_proyectiles =lista_proyectiles->sig;
+        free(tmp);
+    }
+}
+
+void actualizar_proyectiles(void)
+{
+    Proyectil *actual =lista_proyectiles;
+    Proyectil *ant = NULL;
+
+    while(actual != NULL)
+    {
+        actual->x += actual->vx;
+
+        if(actual->x > 4.0f || actual->x < -4.0f)
+        {
+            Proyectil *borrar = actual;
+            if(ant == NULL) lista_proyectiles = actual->sig;
+            else ant->sig = actual->sig;
+            actual = actual->sig;
+            free(borrar);
+        }else
+        {
+            ant = actual;
+            actual = actual->sig;
+        }
+    }
+}
+
+void dibujar_proyectiles(void)
+{
+    Proyectil *actual =lista_proyectiles;
+    while(actual != NULL)
+    {
+        glPushMatrix();
+            glDisable(GL_TEXTURE_2D);
+            glTranslatef(actual->x, actual->y, actual->z);
+            if(actual->es_enemigo)
+                aplicar_material(0.20f, 1.00f, 0.25f, 40.0f);
+            else
+                aplicar_material(1.00f, 0.85f, 0.10f, 50.0f);
+            glutSolidSphere(0.11f, 12, 12);
+        glPopMatrix();
+        actual = actual->sig;
+    }
+}
+
 //Cola de los 3 niveles globales
 void encolar_nivel(int num, const char *dif, int vida, float vel, int cad)
 {
@@ -1162,6 +1244,8 @@ int siguiente_nivel(void)
     if(cola_niveles.frente == NULL) cola_niveles.final = NULL;
     free(tmp);
 
+    liberar_proyectiles();
+
     cambiar_expresion_villano(1);
     return 1;
 }
@@ -1202,6 +1286,11 @@ void iniciar_partida(void)
     escala_escena =1.0f;
     pausado =0;
 
+    xancho_x =-1.35f;
+    xancho_y =-0.05f;
+    vel_salto =0.0f;
+    en_suelo =1;
+
     inicializar_niveles();
     siguiente_nivel();
 
@@ -1234,6 +1323,23 @@ void update(int valor)
             if(morph_t > 1.0f) morph_t = 1.0f;
             interpolar_rostro();
         }
+
+        if(estado_actual() == ESTADO_JUEGO)
+      {
+          //Gravedad del salto de Xancho
+          if(!en_suelo)
+          {
+              xancho_y +=vel_salto;
+              vel_salto -=0.012f;
+              if(xancho_y <=-0.05f)
+              {
+                  xancho_y =-0.05f;
+                  vel_salto =0.0f;
+                  en_suelo =1;
+              }
+          }
+          actualizar_proyectiles();
+      }
     }
     glutPostRedisplay();
     glutTimerFunc(16, update, 0);
@@ -1286,8 +1392,9 @@ void display(void)
             float flotar_villano = sinf(anim_tiempo * vel_jefe) * 0.25f;
 
             //Xancho sobre la superficie del planeta
+            float y_xancho = en_suelo ? (xancho_y + rebote_xancho) : xancho_y;
             glPushMatrix();
-                glTranslatef(-1.35f, -0.05f + rebote_xancho, 1.5f);
+                glTranslatef(xancho_x, y_xancho, 1.5f);
                 glRotatef(22.0f, 0.0f, 1.0f, 0.0f);
                 dibujar_xancho();
             glPopMatrix();
@@ -1301,6 +1408,8 @@ void display(void)
                     glScalef(1.15f, 1.15f, 1.15f);
                     dibujar_villano();
                 glPopMatrix();
+
+                dibujar_proyectiles();
             }
         }else 
         {
@@ -1336,7 +1445,7 @@ void display(void)
         glColor3f(1.0f, 1.0f, 1.0f);
         if(vista_superficie) 
         {
-            snprintf(buffer, sizeof(buffer), "Nivel %d/3 (%s) | Planeta: %s | Jefe HP:%d | +%dHP +%dATK",
+            snprintf(buffer, sizeof(buffer), "Nivel %d/3 (%s) | Planeta: %s | Villano HP:%d | +%dHP +%dATK",
                     nivel_actual, dif_actual, planetas[planeta_actual].nombre, vida_jefe_max, extra_vida, extra_ataque);
         }else 
         {
@@ -1346,7 +1455,7 @@ void display(void)
         dibujar_texto_2d(20, 574, buffer);
 
         glColor3f(0.8f, 0.9f, 1.0f);
-        dibujar_texto_2d(15, 15, "'N' Nivel | '1-8' Planeta | 'V' Vista | 'd/s' Escala | 'E' Expr | 'P' Pausa");
+        dibujar_texto_2d(15, 15, "J/L:Mover | W:Saltar | Espacio:Disparar | 1-8:Planeta | P:Pausa");
 
         if(pausado) 
         {
@@ -1398,6 +1507,7 @@ void normalKeys(unsigned char key, int x, int y)
             liberar_cola();
             liberar_opciones(raiz_opcion);
             liberar_grafo();
+            liberar_proyectiles();
             if (quad != NULL) gluDeleteQuadric(quad);
             exit(0);
             break;
@@ -1422,14 +1532,6 @@ void normalKeys(unsigned char key, int x, int y)
             {
                 pop_estado();
                 pausado = 0;
-            }
-            break;
-        case 'n':
-        case 'N':
-            if (est == ESTADO_JUEGO)
-            {
-                if (!siguiente_nivel())
-                    push_estado(ESTADO_VICTORIA);
             }
             break;
         case 'v':
@@ -1496,6 +1598,26 @@ void normalKeys(unsigned char key, int x, int y)
             break;
         case '8': 
             planeta_actual = NEPTUNO;
+            break;
+        case 'j':
+        case 'J':
+            if (est == ESTADO_JUEGO && xancho_x > -2.5f) xancho_x -= 0.18f;
+            break;
+        case 'l':
+        case 'L':
+            if (est == ESTADO_JUEGO && xancho_x < 0.15f) xancho_x += 0.18f;
+            break;
+        case 'w':
+        case 'W':
+            if (est == ESTADO_JUEGO && en_suelo)
+            {
+                vel_salto = 0.16f;
+                en_suelo = 0;
+            }
+            break;
+        case ' ':
+            if (est == ESTADO_JUEGO)
+                agregar_proyectil(xancho_x + 0.35f, xancho_y + 0.15f, 1.30f, 0.14f, 0);
             break;
     }
 }
