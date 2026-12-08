@@ -163,6 +163,12 @@ static float xancho_y = -0.05f;
 static float vel_salto = 0.0f;
 static int en_suelo = 1;
 
+//Variables de combate
+static int vida_jefe = 100;
+static int vida_xancho = 100;
+static int vida_xancho_max = 100;
+static int contador_ataque = 0;
+
 //Luz Global/Direccional
 const GLfloat light0_ambient[]  ={0.25f, 0.25f, 0.28f, 1.0f};
 const GLfloat light0_diffuse[]  ={0.95f, 0.95f, 0.92f, 1.0f};
@@ -967,6 +973,39 @@ void dibujar_texto_centrado(float y, const char *texto)
     dibujar_texto_2d(x, y, texto);
 }
 
+//Dibujar barra de vida 2D
+void dibujar_barra_vida_2d(float x, float y, float ancho, float alto, int actual, int max, float r, float g, float b)
+{
+    if(actual < 0) actual =0;
+    if(max <= 0) max =1;
+    float porcentaje =(float)actual/(float)max;
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+        glLoadIdentity();
+        gluOrtho2D(0, 800, 0, 600);
+
+        glMatrixMode(GL_MODELVIEW);
+        glPushMatrix();
+            glLoadIdentity();
+            //Fondo gris
+            glColor3f(0.25f, 0.25f, 0.25f);
+            glRectf(x, y, x + ancho, y + alto);
+            //Relleno de vida actual
+            glColor3f(r, g, b);
+            glRectf(x, y, x + (ancho * porcentaje), y + alto);
+        glPopMatrix();
+
+        glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glMatrixMode(GL_MODELVIEW);
+    glEnable(GL_LIGHTING);
+}
+
 //Dibujar estrellas de fondo
 void dibujar_estrellas(void) 
 {
@@ -1146,14 +1185,40 @@ void liberar_proyectiles(void)
 
 void actualizar_proyectiles(void)
 {
-    Proyectil *actual =lista_proyectiles;
+    Proyectil *actual = lista_proyectiles;
     Proyectil *ant = NULL;
+    float villano_y = 0.90f + sinf(anim_tiempo * vel_jefe) * 0.25f;
 
     while(actual != NULL)
     {
         actual->x += actual->vx;
+        int impacto = 0;
 
-        if(actual->x > 4.0f || actual->x < -4.0f)
+        if(!actual->es_enemigo)
+        {
+            //Colision proyectil de Xancho vs Villano
+            float dx = actual->x - 1.35f;
+            float dy = actual->y - villano_y;
+            if(sqrtf(dx * dx + dy * dy) < 1.05f)
+            {
+                vida_jefe -=(20 + extra_ataque);
+                cambiar_expresion_villano(4);//Triste al recibir dano
+                impacto = 1;
+            }
+        }else
+        {
+            //Colision proyectil del Villano vs Xancho
+            float dx = actual->x - xancho_x;
+            float dy = actual->y - (xancho_y + 0.05f);
+            if(sqrtf(dx * dx + dy * dy) < 0.45f)
+            {
+                vida_xancho -=15;
+                cambiar_expresion_villano(2);//Feliz al golpear
+                impacto = 1;
+            }
+        }
+
+        if(impacto || actual->x > 4.0f || actual->x < -4.0f)
         {
             Proyectil *borrar = actual;
             if(ant == NULL) lista_proyectiles = actual->sig;
@@ -1246,6 +1311,10 @@ int siguiente_nivel(void)
 
     liberar_proyectiles();
 
+    vida_jefe = vida_jefe_max;
+    vida_xancho = vida_xancho_max;
+    contador_ataque = 0;
+
     cambiar_expresion_villano(1);
     return 1;
 }
@@ -1291,6 +1360,10 @@ void iniciar_partida(void)
     vel_salto =0.0f;
     en_suelo =1;
 
+    vida_xancho_max = 100 + extra_vida;
+    vida_xancho = vida_xancho_max;
+    contador_ataque = 0;
+
     inicializar_niveles();
     siguiente_nivel();
 
@@ -1324,27 +1397,49 @@ void update(int valor)
             interpolar_rostro();
         }
 
-        if(estado_actual() == ESTADO_JUEGO)
+        if(estado_actual() == ESTADO_JUEGO && vista_superficie)
       {
           //Gravedad del salto de Xancho
           if(!en_suelo)
           {
-              xancho_y +=vel_salto;
-              vel_salto -=0.012f;
-              if(xancho_y <=-0.05f)
+              xancho_y += vel_salto;
+              vel_salto -= 0.012f;
+              if(xancho_y <= -0.05f)
               {
-                  xancho_y =-0.05f;
-                  vel_salto =0.0f;
-                  en_suelo =1;
+                  xancho_y = -0.05f;
+                  vel_salto = 0.0f;
+                  en_suelo = 1;
               }
           }
+
+          //Ataque automatico del Villano segun dificultad
+          contador_ataque++;
+          if(contador_ataque >= cadencia_jefe)
+          {
+              contador_ataque = 0;
+              float vel_bala = -0.06f - (nivel_actual * 0.02f);
+              agregar_proyectil(0.95f, 0.20f, 1.35f, vel_bala, 1);
+              cambiar_expresion_villano(3);//Enojado al atacar
+          }
+
           actualizar_proyectiles();
+
+          //Avance automatico de nivel o fin de partida
+          if(vida_jefe <= 0)
+          {
+              if(!siguiente_nivel())
+                  push_estado(ESTADO_VICTORIA);
+          }
+          else if(vida_xancho <= 0)
+          {
+              liberar_proyectiles();
+              push_estado(ESTADO_DERROTA);
+          }
       }
     }
     glutPostRedisplay();
     glutTimerFunc(16, update, 0);
 }
-
 void display(void) 
 {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1439,31 +1534,50 @@ void display(void)
         glColor3f(1.0f, 1.0f, 1.0f);
         dibujar_texto_centrado(544, "[ENTER] Volver al Menu");
     }
+    else if(est == ESTADO_DERROTA)
+    {
+        glColor3f(1.0f, 0.25f, 0.25f);
+        dibujar_texto_centrado(572, "DERROTA! XANCHO HA CAIDO");
+        glColor3f(1.0f, 1.0f, 1.0f);
+        dibujar_texto_centrado(544, "[ENTER] Volver al Menu");
+    }
     else
     {
         char buffer[110];
         glColor3f(1.0f, 1.0f, 1.0f);
         if(vista_superficie) 
         {
-            snprintf(buffer, sizeof(buffer), "Nivel %d/3 (%s) | Planeta: %s | Villano HP:%d | +%dHP +%dATK",
-                    nivel_actual, dif_actual, planetas[planeta_actual].nombre, vida_jefe_max, extra_vida, extra_ataque);
+            snprintf(buffer, sizeof(buffer), "Nivel %d/3 (%s) | Planeta: %s | Bono: +%dHP +%dATK",
+                    nivel_actual, dif_actual, planetas[planeta_actual].nombre, extra_vida, extra_ataque);
+            dibujar_texto_2d(20, 574, buffer);
+
+            //Barra de vida de Xancho (izquierda)
+            dibujar_barra_vida_2d(20, 544, 180, 14, vida_xancho, vida_xancho_max, 0.20f, 0.85f, 0.30f);
+            glColor3f(0.85f, 1.0f, 0.85f);
+            snprintf(buffer, sizeof(buffer), "Xancho: %d/%d", vida_xancho, vida_xancho_max);
+            dibujar_texto_2d(210, 545, buffer);
+
+            //Barra de vida del Villano (derecha)
+            dibujar_barra_vida_2d(590, 544, 190, 14, vida_jefe, vida_jefe_max, 0.95f, 0.20f, 0.20f);
+            glColor3f(1.0f, 0.80f, 0.80f);
+            snprintf(buffer, sizeof(buffer), "Villano: %d/%d", vida_jefe, vida_jefe_max);
+            dibujar_texto_2d(440, 545, buffer);
         }else 
         {
             snprintf(buffer, sizeof(buffer), "Escenario: Sistema Solar Completo | Escala: %.1fx",
                     escala_escena);
+            dibujar_texto_2d(20, 574, buffer);
         }
-        dibujar_texto_2d(20, 574, buffer);
 
         glColor3f(0.8f, 0.9f, 1.0f);
-        dibujar_texto_2d(15, 15, "J/L:Mover | W:Saltar | Espacio:Disparar | 1-8:Planeta | P:Pausa");
+        dibujar_texto_2d(15, 15, "J/L:Mover | W:Saltar | Esp:Disparar | 1-8:Planeta | E:Expr | P:Pausa");
 
         if(pausado) 
         {
             glColor3f(1.0f, 0.85f, 0.2f);
-            dibujar_texto_centrado(540, "PAUSADO");
+            dibujar_texto_centrado(512, "PAUSADO");
         }
     }
-
     glutSwapBuffers();
 }
 
