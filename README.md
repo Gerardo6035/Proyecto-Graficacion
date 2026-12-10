@@ -22,6 +22,6 @@ Videojuego 3D interactivo con secuencia cinemática de 92 segundos (`01:32`) des
 
 ## Clonación y Compilación
 ```bash
-git clone [https://github.com/](https://github.com/)<Gerardo6035>/Proyecto-Graficacion.git
+git clone https://github.com/Gerardo6035/Proyecto-Graficacion.git
 cd Proyecto-Graficacion
 gcc src/GC_LGAM_ProyectoFInal.c -o build/SupervivenciaPlanetaria.exe -lfreeglut -lopengl32 -lglu32 -lm
