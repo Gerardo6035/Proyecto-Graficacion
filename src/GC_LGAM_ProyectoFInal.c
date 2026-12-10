@@ -164,6 +164,8 @@ static float xancho_x = -1.35f;
 static float xancho_y = -0.05f;
 static float vel_salto = 0.0f;
 static int en_suelo = 1;
+static float villano_x = 1.35f;
+static float villano_y = 0.90f;
 
 //Variables de combate
 static int vida_jefe = 100;
@@ -174,6 +176,7 @@ static int contador_ataque = 0;
 //Variables de cinematica (92 seg)
 static float tiempo_cine = 0.0f;
 static int escena_cine_ant = -1;
+static float espera_fin = 0.0f;
 
 //Luz Global/Direccional
 const GLfloat light0_ambient[]  ={0.25f, 0.25f, 0.28f, 1.0f};
@@ -1041,6 +1044,31 @@ void dibujar_barra_vida_2d(float x, float y, float ancho, float alto, int actual
     glEnable(GL_LIGHTING);
 }
 
+//Cuadro de fondo 2D para mensajes finales
+void dibujar_cuadro_2d(float x1, float y1, float x2, float y2, float r, float g, float b)
+{
+    glDisable(GL_LIGHTING);
+    glDisable(GL_TEXTURE_2D);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+        glLoadIdentity();
+        gluOrtho2D(0, 800, 0, 600);
+
+        glMatrixMode(GL_MODELVIEW);
+        glPushMatrix();
+            glLoadIdentity();
+            glColor3f(r, g, b);
+            glRectf(x1, y1, x2, y2);
+        glPopMatrix();
+
+        glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glMatrixMode(GL_MODELVIEW);
+    glEnable(GL_LIGHTING);
+}
+
 //Dibujar estrellas de fondo
 void dibujar_estrellas(void) 
 {
@@ -1238,7 +1266,6 @@ void actualizar_proyectiles(void)
 {
     Proyectil *actual = lista_proyectiles;
     Proyectil *ant = NULL;
-    float villano_y = 0.90f + sinf(anim_tiempo * vel_jefe) * 0.25f;
 
     while(actual != NULL)
     {
@@ -1248,7 +1275,7 @@ void actualizar_proyectiles(void)
         if(!actual->es_enemigo)
         {
             //Colision proyectil de Xancho vs Villano
-            float dx = actual->x - 1.35f;
+            float dx = actual->x - villano_x;
             float dy = actual->y - villano_y;
             if(sqrtf(dx * dx + dy * dy) < 1.05f)
             {
@@ -1398,6 +1425,21 @@ void liberar_opciones(NodoOpcion *n)
     free(n);
 }
 
+void ir_a_opcion(void)
+{
+    vista_superficie = 1;
+    rot_cam_x = 0.0f;
+    rot_cam_y = 0.0f;
+    escala_escena = 1.0f;
+    pausado = 0;
+    xancho_x = 0.0f;
+    xancho_y = -0.05f;
+    vel_salto = 0.0f;
+    en_suelo = 1;
+    liberar_proyectiles();
+    push_estado(ESTADO_OPCION);
+}
+
 void iniciar_partida(void)
 {
     vista_superficie =1;
@@ -1428,7 +1470,13 @@ void update(int valor)
 {
     if(!pausado) 
     {
-       anim_tiempo += 0.016f;
+        anim_tiempo += 0.016f;
+
+        if(espera_fin > 0.0f)
+        {
+            espera_fin -= 0.016f;
+            if(espera_fin < 0.0f) espera_fin = 0.0f;
+        }
 
         for(int i = 0; i < TOTAL_PLANETAS; i++) 
         {
@@ -1452,6 +1500,9 @@ void update(int valor)
         {
             tiempo_cine += 0.016f;
 
+            villano_x = 1.35f;
+            villano_y = 0.90f + sinf(anim_tiempo * 1.5f) * 0.18f;
+
             //Cambios automaticos de expresion del Villano por escena
             int fase = 1;
             if(tiempo_cine >= 81.0f) fase = 5;
@@ -1473,49 +1524,65 @@ void update(int valor)
             if(tiempo_cine >= 92.0f)
             {
                 pop_estado();
-                push_estado(ESTADO_OPCION);
+                ir_a_opcion();
             }
         }
 
         if(estado_actual() == ESTADO_JUEGO && vista_superficie)
-      {
-          //Gravedad del salto de Xancho
-          if(!en_suelo)
-          {
-              xancho_y += vel_salto;
-              vel_salto -= 0.012f;
-              if(xancho_y <= -0.05f)
-              {
-                  xancho_y = -0.05f;
-                  vel_salto = 0.0f;
-                  en_suelo = 1;
-              }
-          }
+        {
+            //Gravedad del salto de Xancho
+            if(!en_suelo)
+            {
+                xancho_y += vel_salto;
+                vel_salto -= 0.012f;
+                if(xancho_y <= -0.05f)
+                {
+                    xancho_y = -0.05f;
+                    vel_salto = 0.0f;
+                    en_suelo = 1;
+                }
+            }
 
-          //Ataque automatico del Villano segun dificultad
-          contador_ataque++;
-          if(contador_ataque >= cadencia_jefe)
-          {
-              contador_ataque = 0;
-              float vel_bala = -0.06f - (nivel_actual * 0.02f);
-              agregar_proyectil(0.95f, 0.20f, 1.35f, vel_bala, 1);
-              cambiar_expresion_villano(3);//Enojado al atacar
-          }
+            //Movimiento del Villano en X y Y (acelera segun vel_jefe del nivel)
+            villano_x = 1.60f + sinf(anim_tiempo * vel_jefe * 0.7f) * 0.75f;
+            villano_y = 0.80f + cosf(anim_tiempo * vel_jefe) * 0.45f;
 
-          actualizar_proyectiles();
+            //Ataque automatico del Villano segun dificultad
+            contador_ataque++;
+            if(contador_ataque >= cadencia_jefe)
+            {
+                contador_ataque = 0;
+                float vel_bala = -0.06f - (nivel_actual * 0.02f);
+                agregar_proyectil(villano_x - 0.40f, villano_y - 0.40f, 1.35f, vel_bala, 1);
+                cambiar_expresion_villano(3);//Enojado al atacar
+            }
 
-          //Avance automatico de nivel o fin de partida
-          if(vida_jefe <= 0)
-          {
-              if(!siguiente_nivel())
-                  push_estado(ESTADO_VICTORIA);
-          }
-          else if(vida_xancho <= 0)
-          {
-              liberar_proyectiles();
-              push_estado(ESTADO_DERROTA);
-          }
-      }
+            actualizar_proyectiles();
+
+            //Avance automatico de nivel o fin de partida
+            if(vida_jefe <= 0)
+            {
+                if(!siguiente_nivel())
+                {
+                    liberar_proyectiles();
+                    espera_fin = 1.5f;
+                    rot_cam_x = 0.0f;
+                    rot_cam_y = 0.0f;
+                    escala_escena = 1.0f;
+                    push_estado(ESTADO_VICTORIA);
+                }
+            }
+            else if(vida_xancho <= 0)
+            {
+                liberar_proyectiles();
+                espera_fin = 1.5f;
+                rot_cam_x = 0.0f;
+                rot_cam_y = 0.0f;
+                escala_escena = 1.0f;
+                cambiar_expresion_villano(2);//Feliz por derrotar a Xancho
+                push_estado(ESTADO_DERROTA);
+            }
+        }
     }
     glutPostRedisplay();
     glutTimerFunc(16, update, 0);
@@ -1545,18 +1612,18 @@ void display(void)
         }
         else if(tiempo_cine < 46.0f)
         {
-            //Toma 2 (23-46s): Acercamiento a Xancho
+            //Toma 2 (23-46s): Acercamiento frontal a Xancho
             float t = (tiempo_cine - 23.0f) / 23.0f;
-            gluLookAt(lerp(-4.2f, -1.1f, t), lerp(2.2f, 0.55f, t), lerp(6.8f, 3.6f, t),
-                      -1.35f, 0.10f, 1.5f,
+            gluLookAt(lerp(-2.4f, -0.8f, t), lerp(1.3f, 0.55f, t), lerp(5.6f, 4.3f, t),
+                      -1.35f, 0.05f, 1.5f,
                       0.0f, 1.0f, 0.0f);
             ver_planeta = 1;
         }
         else if(tiempo_cine < 70.0f)
         {
-            //Toma 3 (46-70s): Primer plano al rostro del Villano
+            //Toma 3 (46-70s): Primer plano centrado al rostro del Villano
             float t = (tiempo_cine - 46.0f) / 24.0f;
-            gluLookAt(lerp(0.5f, 2.3f, t), lerp(1.25f, 0.85f, t), lerp(4.0f, 3.4f, t),
+            gluLookAt(lerp(0.2f, 1.5f, t), lerp(1.10f, 0.90f, t), lerp(5.2f, 4.4f, t),
                       1.35f, 0.90f, 1.1f,
                       0.0f, 1.0f, 0.0f);
             ver_planeta = 1;
@@ -1565,14 +1632,14 @@ void display(void)
         {
             //Toma 4 (70-92s): Plano general de duelo hacia camara de juego
             float t = (tiempo_cine - 70.0f) / 22.0f;
-            gluLookAt(lerp(2.3f, 0.0f, t), lerp(0.85f, 1.8f, t), lerp(3.4f, 7.5f, t),
+            gluLookAt(lerp(1.5f, 0.0f, t), lerp(0.90f, 1.8f, t), lerp(4.4f, 7.5f, t),
                       lerp(1.35f, 0.0f, t), lerp(0.90f, 0.4f, t), lerp(1.1f, 0.0f, t),
                       0.0f, 1.0f, 0.0f);
             ver_planeta = 1;
         }
     }else
     {
-        ver_planeta = (vista_superficie && base != ESTADO_MENU && base != ESTADO_VICTORIA && base != ESTADO_DERROTA);
+        ver_planeta = (vista_superficie && base != ESTADO_MENU);
 
         if(ver_planeta) 
         {
@@ -1610,21 +1677,23 @@ void display(void)
             dibujar_superficie_planeta(planeta_actual);
 
             float rebote_xancho  = fabsf(sinf(anim_tiempo * 3.5f)) * 0.14f;
-            float flotar_villano = sinf(anim_tiempo * vel_jefe) * 0.25f;
 
             //Xancho sobre la superficie del planeta
-            float y_xancho = en_suelo ? (xancho_y + rebote_xancho) : xancho_y;
-            glPushMatrix();
-                glTranslatef(xancho_x, y_xancho, 1.5f);
-                glRotatef(22.0f, 0.0f, 1.0f, 0.0f);
-                dibujar_xancho();
-            glPopMatrix();
+            if(base != ESTADO_DERROTA)
+            {
+                float y_xancho = en_suelo ? (xancho_y + rebote_xancho) : xancho_y;
+                glPushMatrix();
+                    glTranslatef(xancho_x, y_xancho, 1.5f);
+                    glRotatef(22.0f, 0.0f, 1.0f, 0.0f);
+                    dibujar_xancho();
+                glPopMatrix();
+            }
 
             //Villano Reptiliano frente a Xancho
-            if(base != ESTADO_OPCION)
+            if(base != ESTADO_OPCION && base != ESTADO_VICTORIA)
             {
                 glPushMatrix();
-                    glTranslatef(1.35f, 0.90f + flotar_villano, 1.1f);
+                    glTranslatef(villano_x, villano_y, 1.1f);
                     glRotatef(-18.0f, 0.0f, 1.0f, 0.0f);
                     glScalef(1.15f, 1.15f, 1.15f);
                     dibujar_villano();
@@ -1686,17 +1755,25 @@ void display(void)
     }
     else if(base == ESTADO_VICTORIA)
     {
+        dibujar_cuadro_2d(150, 235, 650, 385, 0.06f, 0.14f, 0.08f);
         glColor3f(0.3f, 1.0f, 0.4f);
-        dibujar_texto_centrado(572, "VICTORIA! 3 NIVELES COMPLETADOS");
+        dibujar_texto_centrado(345, "VICTORIA! HAS SALVADO EL SISTEMA SOLAR");
         glColor3f(1.0f, 1.0f, 1.0f);
-        dibujar_texto_centrado(544, "[ENTER] Volver al Menu");
+        dibujar_texto_centrado(305, "Xancho derroto al Villano Reptiliano en los 3 niveles.");
+        glColor3f(1.0f, 0.90f, 0.35f);
+        if(espera_fin <= 0.0f)
+            dibujar_texto_centrado(260, "Presiona [ENTER] para volver al Menu Principal");
     }
     else if(base == ESTADO_DERROTA)
     {
-        glColor3f(1.0f, 0.25f, 0.25f);
-        dibujar_texto_centrado(572, "DERROTA! XANCHO HA CAIDO");
+        dibujar_cuadro_2d(150, 235, 650, 385, 0.18f, 0.05f, 0.05f);
+        glColor3f(1.0f, 0.30f, 0.30f);
+        dibujar_texto_centrado(345, "DERROTA! XANCHO HA CAIDO EN COMBATE");
         glColor3f(1.0f, 1.0f, 1.0f);
-        dibujar_texto_centrado(544, "[ENTER] Volver al Menu");
+        dibujar_texto_centrado(305, "El Villano Reptiliano domino el planeta... Intentalo de nuevo!");
+        glColor3f(1.0f, 0.90f, 0.35f);
+        if(espera_fin <= 0.0f)
+            dibujar_texto_centrado(260, "Presiona [ENTER] para volver al Menu Principal");
     }
     else
     {
@@ -1755,6 +1832,9 @@ void reshape(int width, int height)
 
 void specialKeys(int key, int x, int y) 
 {
+    EstadoJuego est = estado_actual();
+    if(est != ESTADO_JUEGO && est != ESTADO_MENU) return;
+
     if(key == GLUT_KEY_RIGHT)
        rot_cam_y += 4;
     else if(key == GLUT_KEY_LEFT)
@@ -1784,18 +1864,21 @@ void normalKeys(unsigned char key, int x, int y)
             break;
         case 13://Enter
             if (est == ESTADO_MENU)
-                push_estado(ESTADO_OPCION);
+              ir_a_opcion();
             else if (est == ESTADO_CINEMATICA)
             {
-                pop_estado();
-                push_estado(ESTADO_OPCION);
+              pop_estado();
+              ir_a_opcion();
             }
-            else if (est == ESTADO_VICTORIA || est == ESTADO_DERROTA)
+            else if ((est == ESTADO_VICTORIA || est == ESTADO_DERROTA) && espera_fin <= 0.0f)
             {
-                pausado = 0;
-                liberar_proyectiles();
-                liberar_pila();
-                push_estado(ESTADO_MENU);
+              pausado = 0;
+              rot_cam_x = 0.0f;
+              rot_cam_y = 0.0f;
+              escala_escena = 1.0f;
+              liberar_proyectiles();
+              liberar_pila();
+              push_estado(ESTADO_MENU);
             }
             break;
         case 'p':
@@ -1887,11 +1970,11 @@ void normalKeys(unsigned char key, int x, int y)
             break;
         case 'j':
         case 'J':
-            if (est == ESTADO_JUEGO && xancho_x > -2.5f) xancho_x -= 0.18f;
+            if (est == ESTADO_JUEGO && xancho_x > -2.95f) xancho_x -= 0.22f;
             break;
         case 'l':
         case 'L':
-            if (est == ESTADO_JUEGO && xancho_x < 0.15f) xancho_x += 0.18f;
+            if (est == ESTADO_JUEGO && xancho_x < 0.35f) xancho_x += 0.22f;
             break;
         case 'w':
         case 'W':
@@ -1909,6 +1992,8 @@ void normalKeys(unsigned char key, int x, int y)
         case 'C':
             if (est == ESTADO_MENU)
             {
+                villano_x = 1.35f; 
+                villano_y = 0.90f;
                 liberar_proyectiles();
                 tiempo_cine = 0.0f;
                 escena_cine_ant = -1;
